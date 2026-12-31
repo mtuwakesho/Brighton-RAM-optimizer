@@ -123,7 +123,10 @@ fun Dashboard(model: MainViewModel = viewModel()) {
 @Composable
 fun InfoCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             Text(title, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             content()
         }
