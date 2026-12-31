@@ -29,6 +29,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.brighton.ramoptimizer.domain.advice
 import com.brighton.ramoptimizer.domain.percentUsed
 import com.brighton.ramoptimizer.monitoring.readStats
+import com.brighton.ramoptimizer.ui.SpeedTestCard
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
@@ -105,6 +106,7 @@ fun Dashboard(model: MainViewModel = viewModel()) {
             Text("Wi-Fi signal: ${s.rssi?.let { "$it dBm" } ?: "Unavailable"}")
             Text("Link speed: ${s.linkMbps?.let { "$it Mbps" } ?: "Unavailable"}")
         }
+        SpeedTestCard()
         InfoCard("Recommendations") {
             advice(s.lowMemory, storage, s.online, s.rssi).forEach { Text("• $it") }
         }
@@ -123,10 +125,7 @@ fun Dashboard(model: MainViewModel = viewModel()) {
 @Composable
 fun InfoCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
-        Column(
-            Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(title, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             content()
         }
