@@ -3,6 +3,7 @@ package com.brighton.ramoptimizer
 import android.app.Application
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
@@ -30,9 +31,15 @@ import com.brighton.ramoptimizer.domain.advice
 import com.brighton.ramoptimizer.domain.percentUsed
 import com.brighton.ramoptimizer.monitoring.readStats
 import com.brighton.ramoptimizer.ui.SpeedTestCard
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -48,6 +55,56 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refresh() { trigger.value++ }
 }
+
+private suspend fun latency(): Long? = withContext(Dispatchers.IO) {
+    runCatching {
+        val start = System.nanoTime()
+        val c = URL("https://speed.cloudflare.com/__down?bytes=0")
+            .openConnection() as HttpURLConnection
+        c.connectTimeout = 5000
+        c.readTimeout = 5000
+        c.useCaches = false
+        check(c.responseCode == 200)
+        c.inputStream.use { it.readBytes() }
+        (System.nanoTime() - start) / 1_000_000
+    }.getOrNull()
+}
+
+class GamingViewModel : ViewModelBase() {
+    var running by mutableStateOf(false)
+        private set
+    var seconds by mutableLongStateOf(0L)
+        private set
+    var ping by mutableStateOf<Long?>(null)
+        private set
+    private var job: Job? = null
+
+    fun start() {
+        running = true
+        seconds = 0
+        ping = null
+        val began = SystemClock.elapsedRealtime()
+        job = viewModelScope.launch {
+            launch {
+                while (true) {
+                    ping = latency()
+                    delay(5000)
+                }
+            }
+            while (true) {
+                seconds = (SystemClock.elapsedRealtime() - began) / 1000
+                delay(1000)
+            }
+        }
+    }
+
+    fun stop() {
+        job?.cancel()
+        running = false
+    }
+}
+
+typealias ViewModelBase = androidx.lifecycle.ViewModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -107,6 +164,7 @@ fun Dashboard(model: MainViewModel = viewModel()) {
             Text("Link speed: ${s.linkMbps?.let { "$it Mbps" } ?: "Unavailable"}")
         }
         SpeedTestCard()
+        GamingCard()
         InfoCard("Recommendations") {
             advice(s.lowMemory, storage, s.online, s.rssi).forEach { Text("• $it") }
         }
@@ -123,9 +181,26 @@ fun Dashboard(model: MainViewModel = viewModel()) {
 }
 
 @Composable
+fun GamingCard(model: GamingViewModel = viewModel()) {
+    InfoCard("Gaming mode") {
+        Text("Session: %02d:%02d".format(model.seconds / 60, model.seconds % 60))
+        if (model.running) {
+            Text("Latency: ${model.ping?.let { "$it ms" } ?: "Unavailable"}")
+        }
+        Text("Uses a little data while running.")
+        Button(
+            { if (model.running) model.stop() else model.start() }, Modifier.fillMaxWidth()
+        ) { Text(if (model.running) "STOP SESSION" else "START SESSION") }
+    }
+}
+
+@Composable
 fun InfoCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             Text(title, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             content()
         }
