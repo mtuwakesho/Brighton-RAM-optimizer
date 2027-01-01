@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,12 +19,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -70,7 +73,7 @@ private suspend fun latency(): Long? = withContext(Dispatchers.IO) {
     }.getOrNull()
 }
 
-class GamingViewModel : ViewModelBase() {
+class GamingViewModel : ViewModel() {
     var running by mutableStateOf(false)
         private set
     var seconds by mutableLongStateOf(0L)
@@ -104,8 +107,6 @@ class GamingViewModel : ViewModelBase() {
     }
 }
 
-typealias ViewModelBase = androidx.lifecycle.ViewModel
-
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -133,6 +134,12 @@ fun Dashboard(model: MainViewModel = viewModel()) {
     fun open(action: String) { runCatching { context.startActivity(Intent(action)) } }
     val storage = percentUsed(s.totalStorage, s.freeStorage)
 
+    val history = remember { mutableStateListOf<Int>() }
+    LaunchedEffect(s) {
+        s.cpuMhz?.let { history.add(it) }
+        if (history.size > 30) history.removeAt(0)
+    }
+
     Column(
         Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -156,6 +163,7 @@ fun Dashboard(model: MainViewModel = viewModel()) {
             Text("Cores: ${s.cores}")
             Text("Average frequency: ${s.cpuMhz?.let { "$it MHz" } ?: "Unavailable"}")
             Text("CPU load: Unavailable (Android restricts it)")
+            FrequencyGraph(history)
         }
         InfoCard("Network") {
             Text("Type: ${s.network}")
@@ -177,6 +185,28 @@ fun Dashboard(model: MainViewModel = viewModel()) {
             { open(Settings.ACTION_WIRELESS_SETTINGS) }, Modifier.fillMaxWidth()
         ) { Text("Network settings") }
         Text("Last update: ${s.time}")
+    }
+}
+
+@Composable
+fun FrequencyGraph(values: List<Int>) {
+    if (values.size < 2) {
+        Text("Graph: collecting data...")
+        return
+    }
+    val color = MaterialTheme.colorScheme.primary
+    val top = values.maxOf { it }.coerceAtLeast(1)
+    Text("Frequency history (top: $top MHz)")
+    Canvas(Modifier.fillMaxWidth().height(100.dp)) {
+        val step = size.width / (values.size - 1)
+        for (i in 1 until values.size) {
+            drawLine(
+                color = color,
+                start = Offset((i - 1) * step, size.height * (1 - values[i - 1].toFloat() / top)),
+                end = Offset(i * step, size.height * (1 - values[i].toFloat() / top)),
+                strokeWidth = 5f
+            )
+        }
     }
 }
 
