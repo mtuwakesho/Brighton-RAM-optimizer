@@ -1,14 +1,20 @@
 package com.brighton.ramoptimizer
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
 import android.provider.Settings
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
@@ -107,6 +113,29 @@ class GamingViewModel : ViewModel() {
     }
 }
 
+private fun findLargeFiles(context: Context, tree: Uri): List<Pair<String, Long>> {
+    val found = mutableListOf<Pair<String, Long>>()
+    val folders = ArrayDeque<String>()
+    folders.add(DocumentsContract.getTreeDocumentId(tree))
+    val columns = arrayOf(
+        Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME,
+        Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE
+    )
+    while (folders.isNotEmpty()) {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, folders.removeFirst())
+        context.contentResolver.query(children, columns, null, null, null)?.use { c ->
+            while (c.moveToNext()) {
+                if (c.getString(2) == Document.MIME_TYPE_DIR) {
+                    folders.add(c.getString(0))
+                } else if (c.getLong(3) >= 50_000_000) {
+                    found.add((c.getString(1) ?: "Unknown") to c.getLong(3))
+                }
+            }
+        }
+    }
+    return found.sortedByDescending { it.second }.take(10)
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -158,6 +187,7 @@ fun Dashboard(model: MainViewModel = viewModel()) {
             Text("Used ${size(s.totalStorage - s.freeStorage)} of ${size(s.totalStorage)}")
             Text("Available: ${size(s.freeStorage)}")
         }
+        LargeFilesCard()
         InfoCard("CPU") {
             Text("Model: ${s.cpuModel}")
             Text("Cores: ${s.cores}")
@@ -185,6 +215,41 @@ fun Dashboard(model: MainViewModel = viewModel()) {
             { open(Settings.ACTION_WIRELESS_SETTINGS) }, Modifier.fillMaxWidth()
         ) { Text("Network settings") }
         Text("Last update: ${s.time}")
+    }
+}
+
+@Composable
+fun LargeFilesCard() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var message by remember { mutableStateOf("Choose a folder to find files over 50 MB.") }
+    var busy by remember { mutableStateOf(false) }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            busy = true
+            message = "Scanning..."
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching { findLargeFiles(context, uri) }.getOrNull()
+                }
+                message = when {
+                    result == null -> "Could not scan that folder."
+                    result.isEmpty() -> "No files over 50 MB found."
+                    else -> result.joinToString("\n\n") { (name, bytes) ->
+                        "$name: ${Formatter.formatFileSize(context, bytes)}"
+                    }
+                }
+                busy = false
+            }
+        }
+    }
+
+    InfoCard("Large files") {
+        Text(message)
+        Button({ picker.launch(null) }, Modifier.fillMaxWidth(), enabled = !busy) {
+            Text("CHOOSE FOLDER")
+        }
     }
 }
 
